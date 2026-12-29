@@ -1,6 +1,10 @@
 # 订单对账小工具
 
-两张 CSV，同一个订单号，实收为什么少了 20 元？用 Python 在本地找出差额、单边缺单和重复单。无需联网和安装第三方库。
+两张 CSV，同一个订单号，实收为什么少了 20 元？在本地找出差额、单边缺单和重复单。
+
+**[下载单文件离线版](https://github.com/jcyLite/order-check-cn/releases/download/v1.0.0/order-check.html)**，用 Chrome 打开即可。无需安装 Python。核对数据时无需联网，询价链接会打开外部网站。每份文件最多 10,000 行数据、5 MB。
+
+![六个虚构订单的差异清单](opendesign/mockups/order-check/preview.png)
 
 [查看店铺样表](shop.csv) · [查看结算样表](payout.csv) · [查看完整结果](example.csv)
 
@@ -13,7 +17,7 @@
 
 以上为合成数据。重复导出、拆单和分批退款都可能产生多行，需要结合业务判断。
 
-## 本地运行
+## Python 命令行版
 
 下载并解压仓库，在目录内执行以下命令。Windows 可把 python3 换成 py。
 

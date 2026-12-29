@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>清简 · 订单对账</title>
+<style>
+*{box-sizing:border-box}body{color:#132943;background:#f7f6ef;margin:0;font:15px/1.6 "PingFang SC","Microsoft YaHei",sans-serif}main{width:min(1040px,91%);margin:30px auto 54px}header,section,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}header{border-bottom:3px double;padding-bottom:12px}b,.num,code,td{font-family:"SFMono-Regular",Consolas,monospace}header b{letter-spacing:2px}small,#note{color:#475769}h1{font:700 clamp(34px,5vw,54px)/1.2 "Songti SC","Noto Serif CJK SC",serif;letter-spacing:-2px;margin:25px 0 12px}p{margin:7px 0 18px}button,a{cursor:pointer;font:inherit;color:inherit}button{border:1px solid;padding:8px 18px;background:transparent;border-radius:3px}button:hover,a:hover{color:#9b2c1c}button:disabled{opacity:.48;cursor:default}.dark{background:#132943;color:white;border-color:#132943}.dark:hover{background:#244971;color:white}.files{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:stretch;margin:16px 0}label.pick{background:#fffdf6;border:1px dashed #788597;position:relative;padding:15px 19px;min-width:0;cursor:pointer}label.pick:focus-within,label.pick:hover{outline:2px solid #335e9c}label.pick input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}label.pick span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#4b6277;font-size:14px}.pick b{color:#9f321c;margin-right:9px}section{padding:14px 0 10px;border-top:2px solid;margin-top:20px}.num{font-size:32px;line-height:1.1}strong{color:#a5341c}#error{color:#a5341c;font-weight:bold}#note{font-size:14px}.sheet{overflow:auto;max-height:48vh;border-bottom:1px solid}table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}td,th{padding:10px 13px;border-bottom:1px solid #d3d6d3}th{background:#e2e8e7;font-size:13px;position:sticky;top:0}td:first-child,td:nth-child(2),th:first-child,th:nth-child(2){text-align:left}td:nth-child(2){font-family:inherit}tr.flag td:nth-child(2){color:#a5341c}td:first-child{max-width:240px;overflow:auto}footer{margin-top:24px;align-items:baseline;border-top:1px dashed;padding-top:16px}footer p{font-size:14px;margin:6px 0}a{font-weight:bold;text-underline-offset:5px}code{font-size:14px}input{accent-color:#132943}
+@media(max-width:680px){.files{grid-template-columns:1fr}.pick{padding:8px}main{margin-top:14px}td,th{padding:8px}button{padding:7px 12px}header small{font-size:11px}.row{gap:8px}.num{font-size:24px}}
+</style>
+<main>
+<header><b>清简 / 对账簿</b><small>本地处理 · 无需上传文件</small></header>
+<div class="row"><h1>订单和结算，对上了吗？</h1><button id="demo">试用样例</button></div>
+<p>选择两个 UTF-8 CSV 文件。每张表需要订单号 <code>order_id</code> 和金额 <code>amount</code> 两列，金额单位为元，最多两位小数。</p>
+<div class="files">
+<label class="pick"><b>01</b>店铺订单<span>选择左表 CSV ＋</span><input type="file" id="left" accept=".csv"></label>
+<label class="pick"><b>02</b>结算记录<span>选择右表 CSV ＋</span><input type="file" id="right" accept=".csv"></label>
+<button class="dark" id="run">开始核对 →</button>
+</div>
+<div id="error" role="alert"></div><div id="note" aria-live="polite"></div>
+<div id="results" hidden>
+<section><div id="summary"></div><div class="row"><label><input type="checkbox" id="issues"> 只看待核</label><button id="save">导出全部 CSV ↓</button></div></section>
+<div class="sheet"><table><thead></thead><tbody></tbody></table></div>
+<p><small>差额按左表减右表计算。重复单显示各侧原始合计，请先确认是否拆单或重复导出。横线表示无法直接比较。</small></p>
+</div>
+<footer><div><b>表头不同？可按你的格式适配 · ¥100 / 次</b><p>两份 CSV 合计 500 行以内，含差异清单和一次修正。询价请注明「对账小单 100」，只发虚构示例。</p></div>
+<a href="https://aperioai.top/earn/#inquiry" target="_blank" rel="noopener noreferrer">联系清简 · 联网询价 ↗</a></footer>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const headers=["订单号","状态","左行数","右行数","左表原始合计","右表原始合计","左减右"];
+let data=[],revision=0;
+function csv(text){
+ const rows=[];let row=[],s="",quoted=false,closed=false;
+ for(let i=0;i<text.length;i++){
+  const c=text[i];
+  if(quoted){
+   if(c!=='"')s+=c;
+   else if(text[i+1]==='"'){s+='"';i++}
+   else {quoted=false;closed=true}
+  }else if(c===','||c==='\r'||c==='\n'){
+   row.push(s);s="";closed=false;
+   if(c!==','){
+    if(c==='\r'&&text[i+1]==='\n')i++;
+    rows.push(row);row=[];
+    if(rows.length>10001)throw Error("每份文件最多 10,000 条记录")
+   }
+  }else if(closed)throw Error("引号后有多余字符");
+  else if(c==='"'){if(s)throw Error("引号位置错误");quoted=true}
+  else s+=c;
+ }
+ if(quoted)throw Error("引号未闭合");
+ if(s||closed||row.length)rows.push([...row,s]);
+ if(rows.length>10001)throw Error("每份文件最多 10,000 条记录");
+ return rows
+}
+function orders(text){
+ const [h=[],...rows]=csv(text.replace(/^\uFEFF/,"")),id=h.indexOf("order_id"),amt=h.indexOf("amount");
+ if(id<0||amt<0||new Set(h).size!==h.length)throw Error("需有 order_id 和 amount，且列名不可重复");
+ const m=new Map();
+ rows.forEach((r,i)=>{
+  const k=r[id]?.trim(),v=r[amt]?.trim();
+  if(r.length!==h.length||!k||/[\x00-\x1f]/.test(k)||! /^-?[0-9]{1,14}(?:\.[0-9]{1,2})?$/.test(v))throw Error("第 "+(i+2)+" 条记录的列数、订单号或金额不正确（含表头）");
+  const [a,b=""]=v.split("."),n=BigInt(a+b.padEnd(2,"0"));
+  const o=m.get(k)||{count:0,sum:0n};o.count++;o.sum+=n;m.set(k,o)
+ });return m
+}
+function yuan(n){if(n==null)return "";const s=(n<0n?-n:n).toString().padStart(3,"0");return (n<0n?"-":"")+s.slice(0,-2)+"."+s.slice(-2)}
+function compare(a,b){
+ return [...new Set([...a.keys(),...b.keys()])].sort().map(k=>{
+  const x=a.get(k),y=b.get(k),l=x?.count||0,r=y?.count||0;
+  const flag=l>1||r>1?"重复待核":!l?"仅右表":!r?"仅左表":x.sum===y.sum?"相符":"金额不符";
+  return ["ID:"+k,flag,l,r,yuan(x?.sum),yuan(y?.sum),l===1&&r===1?yuan(x.sum-y.sum):""]
+ })
+}
+function line(row,head=false){
+ const tr=document.createElement("tr");if(!head&&row[1]!=="相符")tr.className="flag";
+ for(const v of row){const el=document.createElement(head?"th":"td");el.textContent=v===""?"—":v;tr.append(el)}return tr
+}
+document.querySelector("thead").append(line(headers,true));
+function render(){
+ const filtered=data.filter(r=>!$("issues").checked||r[1]!=="相符");
+ document.querySelector("tbody").replaceChildren(...filtered.slice(0,200).map(r=>line(r)));
+ const n=data.filter(r=>r[1]!=="相符").length;
+ $("summary").innerHTML='<b class="num">'+data.length+'</b> 个订单号　<strong><b class="num">'+n+'</b> 个待核</strong>'+(filtered.length>200?' · 预览前 200 个':'');
+ $("results").hidden=false;$("save").disabled=!data.length
+}
+function reset(){
+ revision++;data=[];$("error").textContent="";$("results").hidden=true;$("issues").checked=false;
+ document.querySelector("tbody").replaceChildren();
+ for(const id of ["left","right"]){const input=$(id);input.previousElementSibling.textContent=input.files[0]?.name||("选择"+(id==="left"?"左":"右")+"表 CSV ＋")}
+ $("note").textContent="每表最多 10,000 条记录、5 MB。请先确认币种及结算周期相同。"
+}
+$("issues").onchange=render;
+$("left").onchange=$("right").onchange=reset;
+$("run").onclick=async()=>{
+ reset();const job=revision;
+ try{
+  const tables=[];
+  for(const id of ["left","right"]){
+   const file=$(id).files[0];if(!file)throw Error("请选择两张表再核对");
+   if(file.size>5000000)throw Error("每张表最大 5 MB");
+   try{tables.push(orders(new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer())))}
+   catch(e){throw Error((id==="left"?"左表":"右表")+" · "+e.message)}
+  }
+  if(job!==revision)return;
+  data=compare(...tables);$("note").textContent="本次核对 · 仅在当前浏览器处理";render()
+ }catch(e){if(job===revision)$("error").textContent=e.message}
+};
+$("demo").onclick=()=>{
+ $("left").value=$("right").value="";reset();
+ data=compare(orders("order_id,amount\n001,100\n002,80\n003,20\n004,29.90\n004,29.90\n006,-3.50"),orders("order_id,amount\n001,100\n002,60\n004,29.90\n005,13\n006,-3.5"));
+ $("note").textContent="合成样例 · 订单 002 相差 20 元，004 出现两次。选择自己的文件后样例将清空。";render()
+};
+$("save").onclick=()=>{
+ const out=[headers,...data].map(row=>row.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(",")).join("\r\n");
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\uFEFF",out],{type:"text/csv;charset=utf-8"}));a.download="order-check.csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+};
+$("demo").click();
+</script></html>
